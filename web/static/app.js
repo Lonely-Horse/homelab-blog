@@ -259,6 +259,260 @@
     update();
   }
 
+  /* ---------- 正文图片：点击放大，滚轮 / 按钮缩放，拖拽平移 ----------
+     正文 HTML 由后端渲染，这里不动结构，只给 .prose 里的 img 绑行为。
+     CSS transform 缩放：矢量 SVG 放大不糊，位图放大也有浏览器插值兜底。 */
+  function bindProseZoom() {
+    var prose = document.querySelector(".prose");
+    if (!prose) return;
+    var imgs = prose.querySelectorAll("img");
+    if (!imgs.length) return;
+
+    var layer = document.createElement("div");
+    layer.className = "zoom-layer";
+    layer.hidden = true;
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute("aria-label", "图片查看");
+
+    var bar = document.createElement("div");
+    bar.className = "zoom-bar";
+
+    var nameEl = document.createElement("span");
+    nameEl.className = "zoom-name";
+
+    var pctEl = document.createElement("span");
+    pctEl.className = "zoom-pct";
+
+    function mkBtn(act, label, title) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "zoom-btn";
+      b.dataset.act = act;
+      b.textContent = label;
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      return b;
+    }
+
+    var btnOut = mkBtn("out", "−", "缩小");
+    var btnFit = mkBtn("fit", "适应", "适应窗口");
+    var btnOne = mkBtn("one", "1:1", "原始大小");
+    var btnIn = mkBtn("in", "+", "放大");
+    var btnClose = mkBtn("close", "×", "关闭");
+    btnClose.classList.add("zoom-close");
+
+    [nameEl, pctEl, btnOut, btnFit, btnOne, btnIn, btnClose].forEach(function (el) {
+      bar.appendChild(el);
+    });
+
+    var stage = document.createElement("div");
+    stage.className = "zoom-stage";
+
+    var img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    stage.appendChild(img);
+
+    layer.appendChild(bar);
+    layer.appendChild(stage);
+    document.body.appendChild(layer);
+
+    var scale = 1, tx = 0, ty = 0, fitScale = 1;
+    var MIN = 0.1, MAX = 8;
+    var lastFocus = null;
+
+    function clamp(v) {
+      return Math.min(MAX, Math.max(MIN, v));
+    }
+
+    function apply() {
+      img.style.transform =
+        "translate(calc(-50% + " + tx + "px), calc(-50% + " + ty + "px)) scale(" + scale + ")";
+      pctEl.textContent = Math.round(scale * 100) + "%";
+    }
+
+    // 适应窗口：等比缩进舞台，小图不硬拉大（位图会被插值糊掉）
+    function computeFit() {
+      var sw = stage.clientWidth - 48;
+      var sh = stage.clientHeight - 48;
+      var nw = img.naturalWidth || 0;
+      var nh = img.naturalHeight || 0;
+      if (!nw || !nh) return 1;
+      var s = Math.min(sw / nw, sh / nh);
+      return s > 1 ? 1 : s;
+    }
+
+    function reset() {
+      fitScale = computeFit();
+      scale = fitScale;
+      tx = 0;
+      ty = 0;
+      apply();
+    }
+
+    // 以舞台中心为原点的 (cx, cy) 作为缩放锚点，指针下的像素保持不动
+    function zoomAt(factor, cx, cy) {
+      var next = clamp(scale * factor);
+      if (next === scale) return;
+      var k = next / scale;
+      tx = cx - (cx - tx) * k;
+      ty = cy - (cy - ty) * k;
+      scale = next;
+      apply();
+    }
+
+    function centerOf(e) {
+      var rect = stage.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left - rect.width / 2,
+        y: e.clientY - rect.top - rect.height / 2
+      };
+    }
+
+    function open(src, alt, from) {
+      lastFocus = from || null;
+      nameEl.textContent = alt || "";
+      img.alt = alt || "";
+      pctEl.textContent = "…";
+      layer.hidden = false;
+      document.body.classList.add("is-zoom-open");
+      img.onload = reset;
+      img.src = src;
+      // 命中缓存时 load 不会再触发，complete 为真就直接量
+      if (img.complete && img.naturalWidth) reset();
+      btnClose.focus();
+    }
+
+    function close() {
+      layer.hidden = true;
+      document.body.classList.remove("is-zoom-open");
+      img.onload = null;
+      img.removeAttribute("src");
+      img.style.transform = "";
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+
+    Array.prototype.forEach.call(imgs, function (el) {
+      el.classList.add("is-zoomable");
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("role", "button");
+      el.setAttribute("aria-label", (el.alt ? el.alt : "正文图片") + "，点击放大查看");
+
+      el.addEventListener("click", function () {
+        open(el.currentSrc || el.src, el.alt, el);
+      });
+      el.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") {
+          e.preventDefault();
+          open(el.currentSrc || el.src, el.alt, el);
+        }
+      });
+    });
+
+    // 滚轮缩放：必须 passive:false 才能拦住页面滚动
+    stage.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      var p = centerOf(e);
+      zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y);
+    }, { passive: false });
+
+    var dragging = false, moved = false;
+    var startX = 0, startY = 0, baseX = 0, baseY = 0;
+
+    stage.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      baseX = tx;
+      baseY = ty;
+      stage.classList.add("is-dragging");
+      if (stage.setPointerCapture) {
+        try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+    });
+
+    stage.addEventListener("pointermove", function (e) {
+      if (!dragging) return;
+      var dx = e.clientX - startX;
+      var dy = e.clientY - startY;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+      tx = baseX + dx;
+      ty = baseY + dy;
+      apply();
+    });
+
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      stage.classList.remove("is-dragging");
+    }
+    stage.addEventListener("pointerup", endDrag);
+    stage.addEventListener("pointercancel", endDrag);
+
+    // 双击：已在放大态就回适应，否则放大 2 倍
+    stage.addEventListener("dblclick", function (e) {
+      var p = centerOf(e);
+      if (scale > fitScale * 1.05) {
+        tx = 0;
+        ty = 0;
+        scale = fitScale;
+        apply();
+      } else {
+        zoomAt(2, p.x, p.y);
+      }
+    });
+
+    bar.addEventListener("click", function (e) {
+      var btn = e.target.closest ? e.target.closest("button[data-act]") : null;
+      if (!btn) return;
+      var act = btn.dataset.act;
+      if (act === "in") {
+        zoomAt(1.25, 0, 0);
+      } else if (act === "out") {
+        zoomAt(1 / 1.25, 0, 0);
+      } else if (act === "fit") {
+        tx = 0;
+        ty = 0;
+        scale = fitScale;
+        apply();
+      } else if (act === "one") {
+        tx = 0;
+        ty = 0;
+        scale = 1;
+        apply();
+      } else if (act === "close") {
+        close();
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (layer.hidden) return;
+      if (e.key === "Escape") {
+        close();
+      } else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        zoomAt(1.25, 0, 0);
+      } else if (e.key === "-") {
+        e.preventDefault();
+        zoomAt(1 / 1.25, 0, 0);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        tx = 0;
+        ty = 0;
+        scale = fitScale;
+        apply();
+      }
+    });
+
+    window.addEventListener("resize", function () {
+      if (layer.hidden) return;
+      reset();
+    }, { passive: true });
+  }
+
   /* ---------- 启动 ---------- */
   // 主题尽量早应用，减少首屏闪烁（CSP 禁内联脚本，无法在 <head> 同步执行）
   var saved = readTheme();
@@ -269,5 +523,6 @@
     bindBack();
     bindCurtain();
     bindTOC();
+    bindProseZoom();
   });
 })();

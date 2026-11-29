@@ -64,3 +64,13 @@ CREATE TABLE IF NOT EXISTS site_profile (
     content_md TEXT NOT NULL DEFAULT '',
     updated_at DATETIME NOT NULL
 );
+
+-- ------图片库-------
+CREATE TABLE IF NOT EXISTS images (
+    name TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL
+);

@@ -4,6 +4,7 @@ import (
 	"homelab-blog/internal/auth"
 	"homelab-blog/internal/config"
 	"homelab-blog/internal/db"
+	"homelab-blog/internal/images"
 	"homelab-blog/internal/posts"
 	"homelab-blog/internal/profile"
 	"homelab-blog/internal/projects"
@@ -35,12 +36,14 @@ func Run() error {
 	postStore := posts.NewStore(cfg, database)
 	profile := profile.NewStore(database)
 	projects := projects.NewStore(database)
+	images := images.NewStore(database)
 	s := server.S{
 		Cfg:       cfg,
 		AuthSvc:   authSvc,
 		PostStore: postStore,
 		Profile:   profile,
 		Projects:  projects,
+		Images:    images,
 	}
 	srv, err := server.New(s)
 	if err != nil {

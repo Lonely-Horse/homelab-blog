@@ -21,7 +21,7 @@
 | 安全响应头 | 已实现 | CSP / X-Frame-Options / nosniff / Referrer-Policy |
 | 登录限流 | 已实现 | 按客户端 IP 的失败计数窗口（默认 5 次 / 60s） |
 | 渲染回填 | 已实现 | `cmd/render-backfill`：解析器升级后重算 `content_html` / `toc_html`，幂等可重跑 |
-| 图片上传 | 未实现 | `admin.js` 中仍为 TODO；上传能力目前只用于项目 ZIP 附件 |
+| 图片上传 | 已实现 | 图库页上传 / 替换 / 删除、SQLite BLOB 存储、公开只读取图、删除前引用检查 |
 
 ## 技术栈
 
@@ -48,6 +48,7 @@ homelab-blog/
 │   ├── db/                 # SQLite 连接、建表、幂等迁移（schema.sql 内嵌）
 │   ├── posts/              # 文章领域（SQL 出口）
 │   ├── projects/           # 项目库领域
+│   ├── images/             # 图片库领域（BLOB 存取 + 文件名归一化）
 │   ├── profile/            # 关于页（站主简介）
 │   ├── auth/               # 密码派生 + 会话
 │   ├── markdown/           # 自研解析器（纯函数，零内部依赖）
@@ -62,7 +63,7 @@ homelab-blog/
 ├── .github/workflows/deploy.yml # push main → Tailscale → SSH → 远端构建
 ├── homelab_blog_push_deploy.sh  # CI 触发的构建/推仓（构建在 SER7，部署在 MP9）
 ├── pull_deploy.sh          # 由 push 脚本拷到 MP9 执行：compose pull + up -d
-├── document/               # 技术文档（当前 v2.2，文件名沿用 v2.0；v1.9 存档未进版本库）
+├── document/               # 技术文档（当前 v2.4，文件名沿用 v2.0；v1.9 存档未进版本库）
 └── data/                   # 运行时数据（sqlite 库 + 上传附件），不进版本库
 ```
 
@@ -128,7 +129,8 @@ go run ./cmd/render-backfill            # 确认条数后正式回填
 | 限流 | `LoginRatePerMin` / `LoginRateWindow` | `5` 次 / `60s` |
 | 密码 | `PBKDF2Iterations` / `PBKDF2KeyLength` / `SaltLength` | `600000` / `32` / `16` |
 | 上传 | `MaxUploadBytes` / `UploadMemoryBytes` / `UploadsDir` | `60 MiB` / `5 MiB` / `./data/uploads` |
-| 解析器 | `ParserVersion` | `2`（随解析逻辑改动 +1，驱动旧文章回填） |
+| 图片 | `MaxImageBytes` / `ImageMemoryBytes` | `10 MiB` / `256 KiB` |
+| 解析器 | `ParserVersion` | `3`（随解析逻辑改动 +1，驱动旧文章回填） |
 
 ## 接口一览
 
@@ -146,6 +148,7 @@ go run ./cmd/render-backfill            # 确认条数后正式回填
 | GET | `/about` | 关于页 |
 | GET | `/healthz` | 存活探针（不查库、不鉴权，返回 `200`） |
 | GET | `/static/` | 静态资源（只暴露 `static/` 子树） |
+| GET | `/images/{name}` | 取图（公开只读，CSP: sandbox，支持 Range/304） |
 | GET / POST | `/admin/login` | 登录页 / 提交登录 |
 | POST | `/admin/logout` | 退出（无需登录也能清 Cookie） |
 | POST | `/api/admin/login` | 登录（JSON 接口） |
@@ -181,6 +184,16 @@ go run ./cmd/render-backfill            # 确认条数后正式回填
 | GET | `/about/edit` | 编辑站主简介 |
 | POST | `/about/edit` | 保存站主简介 |
 
+### 管理 · 图片库（均需登录）
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| GET | `/admin/images` | 图库页（网格预览 + 上传 / 替换 / 删除） |
+| POST | `/admin/images` | 上传（`multipart/form-data`，字段 `file`；201 `{"name","url"}`；400/409/413/415/500） |
+| PUT | `/admin/images/{name}` | 替换内容，名字不变（200 `{"name","url"}`；404/400/415/500） |
+| DELETE | `/admin/images/{name}` | 删除（204 无响应体；被文章引用 → 409 `{"error":"referenced","posts":[{"id","slug"}]}`；`?force=1` 跳过引用检查） |
+| GET | `/admin/images/{name}/usage` | 引用检查（200 `{"posts":[...]}`） |
+
 ### 项目表单字段（`POST /admin/projects`）
 
 `multipart/form-data`，文本字段如下：
@@ -207,8 +220,8 @@ go run ./cmd/render-backfill            # 确认条数后正式回填
 | `400` | 表单校验失败 / 路径变量非法（如 `id` 非整数） |
 | `401` | API 路由未登录 |
 | `404` | 资源不存在（含 `projects.ErrNotFound`） |
-| `409` | slug 重复（`projects.ErrDuplicate`） |
-| `413` | 请求体超过 `MaxUploadBytes` |
+| `409` | slug 重复（`projects.ErrDuplicate`）/ 图片重名 / 图片仍被文章引用 |
+| `413` | 请求体超过 `MaxUploadBytes`，或图片超过 10 MiB |
 | `429` | 登录失败次数达到窗口配额（默认 5 次 / 60s），页面与 JSON 接口同一阈值 |
 
 ## 上传与附件
@@ -220,6 +233,15 @@ go run ./cmd/render-backfill            # 确认条数后正式回填
 - 下载：`GET /projects/{id}/download`，响应头带 `Attachment`，由 `http.ServeFile` 发送。
 - 项目被删除 / 附件被替换时，旧文件会被清理。
 
+## 图片库
+
+- **存进数据库，不落盘**：图片以 BLOB 存在 SQLite `images` 表（迁移号 4），备份 `blog.db` 一个文件即可带走。
+- **单张 ≤ 10 MiB**：应用层 `MaxImageBytes`（`10 << 20`）拦截；`http.MaxBytesReader` 额外留 64 KiB 给 multipart 边界与字段头，否则刚好 10 MiB 的文件会被误判 413。边缘 Caddy 的 `request_body` 需 ≥ 64MB——该入口同时承载 60 MiB 的项目 ZIP，图片本身 12MB 就够。
+- **文件名归一化**：`images.NormalizeName` 依次转小写、非 `[a-z0-9._-]` 替换为 `-`、压缩连续 `-`、去首尾 `-._`、空则 `img`、超 60 字符截断；`ValidateName` 只校验不改值。规则与对照见技术文档 §11.11。
+- **类型靠嗅探**：`http.DetectContentType` 读前 512 字节，只接受 png / jpeg / webp；SVG 要求内容含 `<svg`，最终扩展名由嗅探结果决定。
+- **删除前查引用**：`ReferencingImage` 扫文章正文；被引用时返回 409 并列出文章，确认后可 `?force=1` 强删。
+- **可点击放大**：正文 `.prose` 图片与图库缩略图都可点击放大；正文查看层支持滚轮以指针为锚点缩放、拖拽平移、Esc 关闭，详见技术文档 §13.7。
+
 ## 文章目录（TOC）
 
 - **同源产出**：`markdown.Render` 一次遍历同时返回正文 HTML 与 `[]Heading`，目录由 `RenderTOC` 建树渲染；`content_html` 与 `toc_html` 同事务写入，不会互相漂移。
@@ -230,7 +252,7 @@ go run ./cmd/render-backfill            # 确认条数后正式回填
 
 ## 数据模型
 
-SQLite，单文件，迁移靠 `PRAGMA user_version` 幂等推进（当前 `user_version = 3`，`schema.sql` 编译期内嵌）。
+SQLite，单文件，迁移靠 `PRAGMA user_version` 幂等推进（当前 `user_version = 4`，`schema.sql` 编译期内嵌）。
 
 | 表 | 用途 | 关键约束 |
 | :--- | :--- | :--- |
@@ -239,12 +261,13 @@ SQLite，单文件，迁移靠 `PRAGMA user_version` 幂等推进（当前 `user
 | `admins` | 管理员 | `username` 唯一；存 `password_hash` / `salt` / `iterations` |
 | `sessions` | 会话 | `token` 主键；`admin_id` 外键级联删除；`expires_at` 建索引 |
 | `site_profile` | 站主简介 | 单行表（`CHECK (id = 1)`） |
+| `images` | 图片库 | `name` 主键；`data` 以 BLOB 存图片本体；迁移号 4 |
 
 ## 安全设计
 
-- **后台不裸露公网**：当前部署把端口只绑到 Tailscale 地址（`100.64.0.1:5200`），公网不可路由；若将来经 Nginx 暴露公网，再加 `location ^~ /admin` 只放行 Tailscale 网段，Go 层双中间件是第二道防线。
+- **后台暴露面**：公网入口是 Caddy（`https://blog.lonelyhorse.top`，2026-11-26 起），Caddy **不做路径级 ACL**，`/admin` 公网可达，鉴权完全落在 Go 层双中间件上；容器端口仍只绑 `100.64.0.1:5200`，由 Caddy 经 gateway 转发（见技术文档 §6、§15.2）。
 - **双中间件**：页面路由未登录 → `303` 跳登录页；fetch 数据路由未登录 → `401` JSON（避免 fetch 跟随重定向被误判为成功）。
-- **XSS 防护**：CSP 禁内联（`script-src 'self'`）；Markdown 输出文本强制 HTML 转义；链接 URL 走 `http/https` 白名单（图片语法当前不支持）。
+- **XSS 防护**：CSP 禁内联（`script-src 'self'`）；Markdown 输出文本强制 HTML 转义；链接 URL 走 `http/https` 白名单，图片 `src` 只放行 `/images/` 前缀与 `http/https`。
 - **响应头**：[middleware.go](internal/server/middleware.go) 统一注入 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Content-Security-Policy`、`Referrer-Policy`；`/admin` 额外 `Cache-Control: no-store`。
 - **Cookie**：`HttpOnly` + `SameSite=Lax`，HTTPS 下 `Secure=true`。
 - **登录限流**：防 PBKDF2 被当作 CPU 放大点打满，同时抑制暴力猜密。

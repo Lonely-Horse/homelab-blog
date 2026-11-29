@@ -707,9 +707,100 @@ html[data-theme="light"] .btn-danger:hover { background: rgba(192, 57, 43, 0.10)
 
 .prose img {
   display: block;
-  margin: 1.6em auto;
+  margin: 2em auto;
+  max-width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.prose img.is-zoomable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* ---------- 正文图片查看层 ----------
+   顶部工具条给比例与四个动作，舞台接管滚轮与拖拽。
+   锚点缩放：指针下的像素不动，放大时不会先把图甩出视野。 */
+body.is-zoom-open { overflow: hidden; }
+
+.zoom-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  background: rgba(6, 6, 8, 0.96);
+}
+.zoom-layer[hidden] { display: none; }
+
+.zoom-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.zoom-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+
+.zoom-pct {
+  min-width: 44px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+
+.zoom-btn {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius);
-  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fg-strong);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.zoom-btn:hover { background: rgba(255, 255, 255, 0.1); }
+.zoom-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.zoom-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.zoom-stage.is-dragging { cursor: grabbing; }
+
+/* 全局 img { max-width:100% } 会夹住大图，这里必须解掉 */
+.zoom-stage img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  max-height: none;
+  height: auto;
+  border-radius: 2px;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+  will-change: transform;
 }
 /* 正文内表格：外层容器负责横向滚动（窄屏不顶宽），表格本身保持 table 布局
    —— display:block 会打散列宽，让每列缩成文字宽度 */
@@ -2117,3 +2208,176 @@ tr.is-archived { opacity: 0.55; }
   }
 }
 .back-row .btn { margin-left: 10px; }
+
+/* ===== 图库（admin_images.html） ===== */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.gallery-hint {
+  margin: 0 0 18px;
+  color: var(--fg-muted);
+  font-size: 0.9rem;
+}
+
+.gallery-status {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: 0.9rem;
+}
+
+.gallery-status.is-error {
+  border-left-color: #e06c60;
+  background: rgba(224, 108, 96, 0.12);
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.gallery-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.gallery-thumb {
+  aspect-ratio: 4 / 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f6f6f7; /* 透明底 SVG 在深色上不可见，缩略区统一浅底 */
+  border-bottom: 1px solid var(--border);
+}
+
+.gallery-zoom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.gallery-zoom:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.gallery-thumb img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.gallery-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+.gallery-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-strong);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.gallery-meta {
+  color: var(--fg-faint);
+  font-size: 0.76rem;
+}
+
+.gallery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* 放大查看层：深色遮罩 + 浅底大图，透明 SVG 也能看清 */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 44px 24px 28px;
+  background: rgba(8, 8, 10, 0.9);
+}
+
+.lightbox[hidden] {
+  display: none;
+}
+
+.lightbox img {
+  max-width: min(1400px, 100%);
+  max-height: calc(100vh - 130px);
+  object-fit: contain;
+  background: #fff;
+  border-radius: var(--radius);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+.lightbox-cap {
+  margin: 0;
+  max-width: 100%;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  word-break: break-all;
+  text-align: center;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-raised);
+  color: var(--fg-strong);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lightbox-close:hover {
+  background: var(--bg-elev);
+}
+
+@media (max-width: 520px) {
+  .gallery-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .gallery-actions .btn { flex: 1 1 auto; }
+}

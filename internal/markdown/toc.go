@@ -63,7 +63,9 @@ func (r *renderer) heading(b block) string {
 
 	r.headings = append(r.headings, Heading{Level: b.level, Text: text, ID: id})
 
-	return fmt.Sprintf("<h%d id=\"%s\">%s</h%d>\n", b.level, id, html.EscapeString(text), b.level)
+	escID := html.EscapeString(id)
+
+	return fmt.Sprintf("<h%d id=\"%s\">%s</h%d>\n", b.level, escID, html.EscapeString(text), b.level)
 }
 
 type tocNode struct {
@@ -74,8 +76,9 @@ type tocNode struct {
 func writeTOCList(b *strings.Builder, nodes []*tocNode) {
 	b.WriteString("<ol>")
 	for _, n := range nodes {
+		escID := html.EscapeString(n.ID)
 		b.WriteString("<li>")
-		b.WriteString(`<a href="#` + n.ID + `">` + html.EscapeString(n.Text) + "</a>")
+		b.WriteString(`<a href="#` + escID + `">` + html.EscapeString(n.Text) + "</a>")
 		if len(n.Children) > 0 {
 			writeTOCList(b, n.Children)
 		}

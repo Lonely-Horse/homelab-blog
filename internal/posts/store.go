@@ -226,3 +226,35 @@ func (s *Store) ListAll() ([]*Post, error) {
 
 	return posts, nil
 }
+
+type PostRef struct {
+	ID   int64  `json:"id"`
+	Slug string `json:"slug"`
+}
+
+func (s *Store) ReferencingImage(name string) ([]*PostRef, error) {
+	postrefs := []*PostRef{}
+	query := "SELECT id,slug FROM posts WHERE content_md LIKE '%/images/' || ? || '%'"
+	rows, err := s.db.Query(query, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		postref := &PostRef{}
+		err := rows.Scan(&postref.ID, &postref.Slug)
+		if err != nil {
+			return nil, err
+		}
+
+		postrefs = append(postrefs, postref)
+	}
+
+	err = rows.Err()
+	if err != nil {
+		return nil, err
+	}
+
+	return postrefs, nil
+}

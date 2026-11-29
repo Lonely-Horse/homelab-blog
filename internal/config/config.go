@@ -43,6 +43,10 @@ type Config struct {
 	MaxUploadBytes    int64
 	UploadMemoryBytes int64
 	UploadsDir        string
+
+	//图片库配置
+	MaxImageBytes    int64
+	ImageMemoryBytes int64
 }
 
 func Load() (Config, error) {
@@ -76,12 +80,16 @@ func Load() (Config, error) {
 		SaltLength:       16,
 
 		//博客文章版本
-		ParserVersion: 2,
+		ParserVersion: 3,
 
 		//项目文件配置
 		MaxUploadBytes:    60 << 20,
 		UploadMemoryBytes: 5 << 20,
 		UploadsDir:        "./data/uploads",
+
+		//图片库配置
+		MaxImageBytes:    10 << 20,
+		ImageMemoryBytes: 256 << 10,
 	}
 
 	valueStr, ok := os.LookupEnv("SESSION_COOKIE_SECURE")

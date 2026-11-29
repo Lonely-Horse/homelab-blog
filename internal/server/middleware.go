@@ -4,6 +4,7 @@ import (
 	"context"
 	"homelab-blog/internal/auth"
 	"homelab-blog/internal/config"
+	"homelab-blog/internal/images"
 	"homelab-blog/internal/posts"
 	"homelab-blog/internal/profile"
 	"homelab-blog/internal/projects"
@@ -22,6 +23,7 @@ type Server struct {
 	posts    *posts.Store
 	profile  *profile.Store
 	projects *projects.Store
+	images   *images.Store
 	limiter  *loginLimiter
 	tpl      *template.Template
 }
@@ -76,6 +78,25 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		if strings.HasPrefix(r.URL.Path, "/admin") {
 			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func sameOriginWrite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+			if site != "same-origin" && site != "none" {
+				http.Error(w, `{"error":"cross origin"}`, http.StatusForbidden)
+				return
+			}
+		} else if origin := r.Header.Get("Origin"); origin != "" && origin != "https://"+r.Host && origin != "http://"+r.Host {
+			http.Error(w, `{"error":"cross origin"}`, http.StatusForbidden)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})

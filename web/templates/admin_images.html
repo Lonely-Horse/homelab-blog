@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>图库 · LonelyHorse</title>
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js"></script>
+  <script src="/static/admin.js" defer></script>
+</head>
+<body>
+  {{template "admin-nav" .}}
+
+  <main class="container admin-page">
+    <p class="back-row"><a class="navlink" href="/admin">← 返回后台首页</a></p>
+
+    <header class="admin-head">
+      <div>
+        <p class="admin-eyebrow">Content · Images</p>
+        <h1>图库</h1>
+      </div>
+      <div class="admin-head-side">
+        <span class="admin-count">{{len .List}} 张</span>
+        <label class="btn btn-sm" for="image-input">＋ 上传图片</label>
+        <input id="image-input" class="visually-hidden" type="file" multiple
+               accept="image/png,image/jpeg,image/webp,image/svg+xml">
+      </div>
+    </header>
+
+    <p class="gallery-hint">
+      PNG / JPEG / WebP / SVG，单张 ≤ 10 MiB。文件名创建后不可改——文章里引用的是路径，改名等于断引用。
+    </p>
+
+    <p class="gallery-status" id="gallery-status" hidden></p>
+
+    {{if .List}}
+    <div class="gallery-grid" id="gallery-grid">
+      {{range .List}}
+      <figure class="gallery-card" data-name="{{.Name}}">
+        <div class="gallery-thumb">
+          <button class="gallery-zoom" type="button" data-name="{{.Name}}" aria-label="放大查看 {{.Name}}">
+            <img src="/images/{{.Name}}" alt="{{.Name}}" loading="lazy" decoding="async">
+          </button>
+        </div>
+        <figcaption class="gallery-body">
+          <span class="gallery-name" title="{{.Name}}">{{.Name}}</span>
+          <span class="gallery-meta">{{.UpdatedAt.Local.Format "2006-01-02"}} · {{.Size}} B · {{.MIME}}</span>
+          <div class="gallery-actions">
+            <button class="btn btn-ghost btn-sm js-copy" type="button" data-path="/images/{{.Name}}">复制路径</button>
+            <button class="btn btn-ghost btn-sm js-replace" type="button" data-name="{{.Name}}">替换</button>
+            <button class="btn btn-ghost btn-sm js-usage" type="button" data-name="{{.Name}}">引用</button>
+            <button class="btn btn-danger btn-sm js-image-delete" type="button" data-name="{{.Name}}">删除</button>
+          </div>
+        </figcaption>
+      </figure>
+      {{end}}
+    </div>
+    {{else}}
+    <div class="empty">
+      <p>图库还是空的。上传第一张，然后在文章里用 <code>![](/images/名字.svg)</code> 引用它。</p>
+      <label class="btn btn-sm" for="image-input">＋ 上传图片</label>
+    </div>
+    {{end}}
+
+    <div class="lightbox" id="lightbox" hidden>
+      <button class="lightbox-close" type="button" aria-label="关闭">×</button>
+      <img id="lightbox-img" alt="">
+      <p class="lightbox-cap" id="lightbox-cap"></p>
+    </div>
+  </main>
+
+  {{template "site-footer" .}}
+</body>
+</html>

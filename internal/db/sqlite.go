@@ -13,7 +13,7 @@ import (
 	_ "github.com/glebarez/go-sqlite"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 //go:embed schema.sql
 var schemaSQL string
@@ -166,6 +166,8 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+
+	_, err = tx.Exec("")
 
 	_, err = tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
 	if err != nil {

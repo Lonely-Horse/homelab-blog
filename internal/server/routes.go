@@ -19,7 +19,7 @@ func (s *Server) routes() *http.ServeMux {
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(staticFS)))
 
-	mux.HandleFunc("GET /{$}", s.handlerDashboardPage)
+	//管理员路由，不对外开放
 	mux.Handle("GET /admin", s.requireAuthPage(http.HandlerFunc(s.handlerAdmin)))
 	mux.HandleFunc("GET /admin/login", s.handlerLoginPage)
 	mux.HandleFunc("POST /admin/login", s.handlerLoginForm)
@@ -37,7 +37,14 @@ func (s *Server) routes() *http.ServeMux {
 	mux.Handle("POST /admin/projects/{id}", s.requireAuthPage(http.HandlerFunc(s.handlerUpdateProject)))
 	mux.Handle("DELETE /admin/projects/{id}", s.requireAuthAPI(http.HandlerFunc(s.handlerDeleteProject)))
 	mux.Handle("POST /admin/preview", s.requireAuthAPI(http.HandlerFunc(s.handlerPreview)))
-
+	mux.HandleFunc("POST /api/admin/login", s.handlerLoginAPI)
+	mux.Handle("POST /admin/images", s.requireAuthAPI(http.HandlerFunc(s.handlerImageUpload)))
+	mux.Handle("PUT /admin/images/{name}", s.requireAuthAPI(http.HandlerFunc(s.handlerImageReplace)))
+	mux.Handle("DELETE /admin/images/{name}", s.requireAuthAPI(http.HandlerFunc(s.handlerImageDelete)))
+	mux.Handle("GET /admin/images/{name}/usage", s.requireAuthAPI(http.HandlerFunc(s.handlerImageUsage)))
+	mux.Handle("GET /admin/images", s.requireAuthPage(http.HandlerFunc(s.handlerImagePage)))
+	//公共路由，对外开放
+	mux.HandleFunc("GET /{$}", s.handlerDashboardPage)
 	mux.HandleFunc("GET /projects/{id}/download", s.handlerDownloadProject)
 	mux.HandleFunc("GET /projects", s.handlerProjectsPage)
 	mux.HandleFunc("GET /about", s.handlerAboutPage)
@@ -45,8 +52,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.Handle("GET /about/edit", s.requireAuthPage(http.HandlerFunc(s.handlerAboutEditPage)))
 	mux.HandleFunc("GET /posts", s.handlerIndex)
 	mux.HandleFunc("GET /post/{slug}", s.handlerPost)
-
-	mux.HandleFunc("POST /api/admin/login", s.handlerLoginAPI)
+	mux.HandleFunc("GET /images/{name}", s.handlerImage)
 
 	return mux
 }

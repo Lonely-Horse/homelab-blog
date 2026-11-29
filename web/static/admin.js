@@ -185,9 +185,248 @@
     renderPreview();
   }
 
+  /* ---------- 图库页：上传 / 替换 / 删除 / 引用检查 ---------- */
+  function galleryStatus(msg, isError) {
+    var el = document.getElementById("gallery-status");
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    el.classList.toggle("is-error", !!isError);
+  }
+
+  function uploadFile(url, method, file) {
+    var fd = new FormData();
+    fd.append("file", file);
+    return fetch(url, { method: method, body: fd }).then(function (res) {
+      if (res.status === 201 || res.status === 200) return { ok: true };
+      if (res.status === 401) {
+        window.location.href = "/admin/login";
+        return { ok: false, msg: "", silent: true };
+      }
+      if (res.status === 404) return { ok: false, msg: "图片已不存在：" + file.name };
+      if (res.status === 409) return { ok: false, msg: "同名已存在：" + file.name };
+      if (res.status === 413) return { ok: false, msg: "超过 10 MiB：" + file.name };
+      if (res.status === 415) return { ok: false, msg: "格式不支持：" + file.name };
+      return { ok: false, msg: "失败(" + res.status + ")：" + file.name };
+    });
+  }
+
+  function bindGallery() {
+    var input = document.getElementById("image-input");
+    if (!input) return; // 不是图库页
+
+    /* 上传：串行，避免多张同时占内存与连接 */
+    input.addEventListener("change", function () {
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.length) return;
+      input.value = "";
+
+      var idx = 0;
+      var problems = [];
+      function step() {
+        if (idx >= files.length) {
+          if (!problems.length) {
+            window.location.reload();
+            return;
+          }
+          galleryStatus(problems.join("；") + "（其余已上传，刷新页面可见）", true);
+          return;
+        }
+        var f = files[idx++];
+        galleryStatus("上传中 " + idx + "/" + files.length + " …", false);
+        uploadFile("/admin/images", "POST", f)
+          .then(function (r) {
+            if (!r.ok && !r.silent) problems.push(r.msg);
+            step();
+          })
+          .catch(function () {
+            problems.push("网络异常：" + f.name);
+            step();
+          });
+      }
+      step();
+    });
+
+    /* 替换：复用同一个隐藏 input，记住当前要替换的名字 */
+    var pendingName = null;
+    var replaceInput = document.createElement("input");
+    replaceInput.type = "file";
+    replaceInput.className = "visually-hidden";
+    replaceInput.accept = "image/png,image/jpeg,image/webp,image/svg+xml";
+    document.body.appendChild(replaceInput);
+
+    replaceInput.addEventListener("change", function () {
+      var f = replaceInput.files && replaceInput.files[0];
+      var name = pendingName;
+      replaceInput.value = "";
+      if (!f || !name) return;
+      galleryStatus("替换 " + name + " …", false);
+      uploadFile("/admin/images/" + encodeURIComponent(name), "PUT", f)
+        .then(function (r) {
+          if (r.ok) {
+            window.location.reload();
+            return;
+          }
+          if (!r.silent) galleryStatus(r.msg, true);
+        })
+        .catch(function () {
+          galleryStatus("网络异常，请重试", true);
+        });
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll(".js-replace"), function (btn) {
+      btn.addEventListener("click", function () {
+        pendingName = btn.dataset.name;
+        replaceInput.click();
+      });
+    });
+
+    /* 复制路径 */
+    Array.prototype.forEach.call(document.querySelectorAll(".js-copy"), function (btn) {
+      btn.addEventListener("click", function () {
+        var path = btn.dataset.path;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(path).then(function () {
+            galleryStatus("已复制：" + path, false);
+          });
+          return;
+        }
+        var ta = document.createElement("textarea");
+        ta.value = path;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        galleryStatus("已复制：" + path, false);
+      });
+    });
+
+    /* 引用检查 */
+    Array.prototype.forEach.call(document.querySelectorAll(".js-usage"), function (btn) {
+      btn.addEventListener("click", function () {
+        var name = btn.dataset.name;
+        fetch("/admin/images/" + encodeURIComponent(name) + "/usage")
+          .then(function (res) {
+            if (res.status === 401) {
+              window.location.href = "/admin/login";
+              return null;
+            }
+            return res.json();
+          })
+          .then(function (data) {
+            if (!data) return;
+            var refs = data.posts || [];
+            if (!refs.length) {
+              galleryStatus(name + " 没有被任何文章引用，可以安全删除", false);
+              return;
+            }
+            var lines = refs.map(function (p) { return "· /posts/" + p.slug; });
+            galleryStatus(name + " 被 " + refs.length + " 篇文章引用：" + lines.join(" "), true);
+          })
+          .catch(function () {
+            galleryStatus("查询引用失败", true);
+          });
+      });
+    });
+
+    /* 删除：409 带引用时二次确认强制删除 */
+    Array.prototype.forEach.call(document.querySelectorAll(".js-image-delete"), function (btn) {
+      btn.addEventListener("click", function () {
+        var name = btn.dataset.name;
+        if (!window.confirm("删除 " + name + "？引用它的文章会出现破图。")) return;
+        btn.disabled = true;
+
+        function del(force) {
+          var url = "/admin/images/" + encodeURIComponent(name) + (force ? "?force=1" : "");
+          return fetch(url, { method: "DELETE" }).then(function (res) {
+            return { status: res.status, body: res.status === 409 ? res.json().catch(function () { return {}; }) : null };
+          });
+        }
+
+        del(false)
+          .then(function (r) {
+            if (r.status === 204) {
+              window.location.reload();
+              return null;
+            }
+            if (r.status === 404) {
+              window.location.reload();
+              return null;
+            }
+            if (r.status === 401) {
+              window.location.href = "/admin/login";
+              return null;
+            }
+            if (r.status === 409) {
+              return r.body.then(function (data) {
+                var refs = data.posts || [];
+                var list = refs.map(function (p) { return "· /posts/" + p.slug; }).join("\n");
+                if (!window.confirm("这张图被 " + refs.length + " 篇文章引用：\n" + list + "\n\n仍然删除？")) {
+                  btn.disabled = false;
+                  return null;
+                }
+                return del(true).then(function (r2) {
+                  if (r2.status === 204 || r2.status === 404) {
+                    window.location.reload();
+                    return null;
+                  }
+                  btn.disabled = false;
+                  galleryStatus("删除失败(" + r2.status + ")", true);
+                  return null;
+                });
+              });
+            }
+            btn.disabled = false;
+            galleryStatus("删除失败(" + r.status + ")", true);
+            return null;
+          })
+          .catch(function () {
+            btn.disabled = false;
+            galleryStatus("网络异常，请重试", true);
+          });
+      });
+    });
+
+    /* 放大查看：缩略图 → 全屏查看层，Esc / 点背景 / 关闭按钮退出 */
+    var lightbox = document.getElementById("lightbox");
+    if (lightbox) {
+      var lightboxImg = document.getElementById("lightbox-img");
+      var lightboxCap = document.getElementById("lightbox-cap");
+
+      function closeLightbox() {
+        lightbox.hidden = true;
+        lightboxImg.removeAttribute("src");
+        lightboxCap.textContent = "";
+        document.body.style.overflow = "";
+      }
+
+      function openLightbox(name) {
+        lightboxImg.src = "/images/" + encodeURIComponent(name);
+        lightboxImg.alt = name;
+        lightboxCap.textContent = name;
+        lightbox.hidden = false;
+        document.body.style.overflow = "hidden";
+      }
+
+      Array.prototype.forEach.call(document.querySelectorAll(".gallery-zoom"), function (btn) {
+        btn.addEventListener("click", function () {
+          openLightbox(btn.dataset.name);
+        });
+      });
+
+      lightbox.addEventListener("click", function (e) {
+        if (e.target === lightbox) closeLightbox();
+      });
+      lightbox.querySelector(".lightbox-close").addEventListener("click", closeLightbox);
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
+      });
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     bindDelete();
     bindEditor();
-    // TODO: bindUpload();
+    bindGallery();
   });
 })();

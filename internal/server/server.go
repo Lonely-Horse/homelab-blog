@@ -4,6 +4,7 @@ import (
 	"context"
 	"homelab-blog/internal/auth"
 	"homelab-blog/internal/config"
+	"homelab-blog/internal/images"
 	"homelab-blog/internal/posts"
 	"homelab-blog/internal/profile"
 	"homelab-blog/internal/projects"
@@ -18,6 +19,7 @@ type S struct {
 	PostStore *posts.Store
 	Profile   *profile.Store
 	Projects  *projects.Store
+	Images    *images.Store
 }
 
 func New(server S) (*Server, error) {
@@ -31,6 +33,7 @@ func New(server S) (*Server, error) {
 		posts:    server.PostStore,
 		profile:  server.Profile,
 		projects: server.Projects,
+		images:   server.Images,
 		limiter:  newLoginLimiter(server.Cfg),
 		tpl:      tpl,
 	}, nil
@@ -39,7 +42,7 @@ func New(server S) (*Server, error) {
 func (s *Server) Start() error {
 	server := &http.Server{
 		Addr:              s.cfg.ListenAddr,
-		Handler:           s.securityHeaders(s.routes()),
+		Handler:           s.securityHeaders(sameOriginWrite(s.routes())),
 		ReadHeaderTimeout: s.cfg.ReadHeaderTimeout,
 		ReadTimeout:       s.cfg.ReadTimeout,
 		WriteTimeout:      s.cfg.WriteTimeout,

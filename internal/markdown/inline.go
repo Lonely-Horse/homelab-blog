@@ -18,6 +18,19 @@ func sanitizeURL(url string) bool {
 	return false
 }
 
+func sanitizeImageURL(u string) bool {
+	whitelist := make([]string, 0)
+	whitelist = append(whitelist, "/images/", "http://", "https://")
+
+	for _, prefix := range whitelist {
+		if strings.HasPrefix(u, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func renderInline(line string) string {
 	var out strings.Builder
 
@@ -42,6 +55,41 @@ func renderInline(line string) string {
 			}
 		}
 		return out.String()
+	case strings.Contains(line, "!["):
+		openA := strings.Index(line, "![")
+		closeA := strings.Index(line[openA+2:], "]")
+		lineA := openA + 2 + closeA
+
+		if closeA == -1 {
+			out.WriteString(html.EscapeString(line))
+			return out.String()
+		}
+		if !strings.HasPrefix(line[lineA+1:], "(") {
+			out.WriteString(html.EscapeString(line))
+			return out.String()
+		}
+
+		openB := lineA + 1
+		closeB := strings.Index(line[openB+1:], ")")
+		lineB := openB + 1 + closeB
+
+		if closeB == -1 {
+			out.WriteString(html.EscapeString(line))
+			return out.String()
+		}
+		text := line[openA+2 : lineA]
+		url := line[openB+1 : lineB]
+
+		if !sanitizeImageURL(url) {
+			out.WriteString(html.EscapeString(line))
+			return out.String()
+		}
+
+		out.WriteString(renderInline(line[:openA]))
+		out.WriteString(`<img src="` + html.EscapeString(url) + `" alt="` + html.EscapeString(text) + `" loading="lazy">`)
+		out.WriteString(renderInline(line[lineB+1:]))
+
+		return out.String()
 	case strings.Contains(line, "["):
 		openA := strings.Index(line, "[")
 		closeA := strings.Index(line[openA+1:], "]")
@@ -56,7 +104,7 @@ func renderInline(line string) string {
 			return out.String()
 		}
 
-		openB := strings.Index(line, "(")
+		openB := lineA + 1
 		closeB := strings.Index(line[openB+1:], ")")
 		lineB := openB + 1 + closeB
 
