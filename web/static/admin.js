@@ -119,6 +119,8 @@
     // Ctrl/Cmd + S：沿用当前状态保存，避免把已发布文章误降级成草稿
     document.addEventListener("keydown", function (e) {
       if (!(e.ctrlKey || e.metaKey) || String(e.key).toLowerCase() !== "s") return;
+      // 弹窗开着时不让快捷键从背后把表单提交掉
+      if (document.body.classList.contains("is-dialog-open")) return;
       e.preventDefault();
 
       var want = form.dataset.status === "published" ? "published" : "draft";
@@ -128,11 +130,252 @@
       if (btn) btn.click();
     });
 
+    /* ---------- 点“返回”前确认：有未保存修改时先问 ----------
+       链接本身在模板里，这里只拦脏状态。
+       三个出口：继续编辑 / 不保存离开 / 保存并离开；
+       浏览器原生 beforeunload 只兜底刷新、关标签页这类动作。 */
+    var backLink = document.getElementById("editor-back");
+    var leaveDialog = document.getElementById("leave-dialog");
+    var leaveHref = null;
+    var lastFocus = null;
+
+    function openLeaveDialog(href) {
+      if (!leaveDialog) return;
+      leaveHref = href || "/admin/posts";
+      lastFocus = document.activeElement;
+      leaveDialog.hidden = false;
+      document.body.classList.add("is-dialog-open");
+      // 默认焦点落在“继续编辑”上：误按回车不会丢内容
+      var cancelBtn = leaveDialog.querySelector('[data-leave="cancel"]');
+      if (cancelBtn) cancelBtn.focus();
+    }
+
+    function closeLeaveDialog() {
+      if (!leaveDialog) return;
+      leaveDialog.hidden = true;
+      document.body.classList.remove("is-dialog-open");
+      if (lastFocus && typeof lastFocus.focus === "function") lastFocus.focus();
+    }
+
+    if (backLink) {
+      backLink.addEventListener("click", function (e) {
+        if (!dirty) return; // 没有改动，正常走链接
+        e.preventDefault();
+        openLeaveDialog(backLink.getAttribute("href"));
+      });
+    }
+
+    if (leaveDialog) {
+      leaveDialog.addEventListener("click", function (e) {
+        var btn = e.target.closest ? e.target.closest("[data-leave]") : null;
+        if (!btn) {
+          if (e.target === leaveDialog) closeLeaveDialog(); // 点遮罩空白处
+          return;
+        }
+        var action = btn.getAttribute("data-leave");
+
+        if (action === "cancel") {
+          closeLeaveDialog();
+          return;
+        }
+
+        if (action === "discard") {
+          setDirty(false);
+          var href = leaveHref;
+          closeLeaveDialog();
+          if (href) window.location.href = href;
+          return;
+        }
+
+        if (action === "save") {
+          var want = form.dataset.status === "published" ? "published" : "draft";
+          var submitBtn = form.querySelector(
+            'button[type="submit"][name="status"][value="' + want + '"]'
+          );
+          if (!submitBtn) return;
+          // 直接提交：submit 事件会把 dirty 置 false，
+          // 所以不会再弹 beforeunload 的二次确认
+          leaveDialog.hidden = true;
+          document.body.classList.remove("is-dialog-open");
+          submitBtn.click();
+        }
+      });
+
+      leaveDialog.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeLeaveDialog();
+          return;
+        }
+        // 焦点圈在弹窗里：Tab / Shift+Tab 在三个按钮间循环
+        if (e.key !== "Tab") return;
+        var items = leaveDialog.querySelectorAll("button");
+        if (!items.length) return;
+        var first = items[0];
+        var last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      });
+    }
+
+    /* ---------- 光标跟随 ----------
+       做法：源文件里的每个标题行 ↔ 预览里文字相同的标题节点，配出一组锚点；
+       光标落在两锚点之间时按行数插值滚动预览，并给对应块左侧点亮陶色脊线。
+       没有标题的短文档退化为按行数比例落到第 N 个块。
+       只在正文框获得焦点时生效——预览区自己滚动时不抢。 */
+    var previewScroll = document.querySelector(".editor-preview-scroll");
+    var caretEl = null;
+    var followTimer = null;
+
+    // 抹掉行内标记，让 `## **标题**` 与预览里的“标题”能对上
+    function plainText(t) {
+      return String(t || "")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/[*_`~]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function sourceHeadings(md) {
+      var lines = md.split("\n");
+      var out = [];
+      var fenced = false;
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; continue; }
+        if (fenced) continue;
+        var m = /^(#{1,4})\s+(.+?)\s*#*\s*$/.exec(line);
+        if (m) out.push({ line: i, text: plainText(m[2]) });
+      }
+      return out;
+    }
+
+    function previewHeadings() {
+      var nodes = preview.querySelectorAll("h1, h2, h3, h4");
+      var out = [];
+      for (var i = 0; i < nodes.length; i++) {
+        out.push({ el: nodes[i], text: plainText(nodes[i].textContent) });
+      }
+      return out;
+    }
+
+    function offsetIn(scroller, el) {
+      return el.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top + scroller.scrollTop;
+    }
+
+    function setCaretBlock(el) {
+      if (caretEl === el) return;
+      if (caretEl) caretEl.classList.remove("is-caret-block");
+      caretEl = el;
+      if (caretEl) caretEl.classList.add("is-caret-block");
+    }
+
+    function scrollPreviewTo(top) {
+      var max = previewScroll.scrollHeight - previewScroll.clientHeight;
+      var want = Math.max(0, Math.min(max, top - previewScroll.clientHeight * 0.32));
+      if (Math.abs(want - previewScroll.scrollTop) < 16) return; // 小抖动不滚
+      previewScroll.scrollTop = want;
+    }
+
+    function syncPreview() {
+      if (!previewScroll) return;
+      var md = content.value;
+      var active = document.activeElement === content;
+
+      // 没在写、或正文为空：不显示跟随光标
+      if (!active || md.trim() === "") {
+        setCaretBlock(null);
+        return;
+      }
+
+      var caretLine = md.slice(0, content.selectionStart || 0).split("\n").length - 1;
+      var totalLines = md.split("\n").length;
+
+      // 源标题 → 预览标题：按顺序贪心配对，文字对不上就跳过
+      var heads = sourceHeadings(md);
+      var nodes = previewHeadings();
+      var anchors = [];
+      var cursor = 0;
+      for (var i = 0; i < heads.length; i++) {
+        for (var j = cursor; j < nodes.length; j++) {
+          if (nodes[j].text === heads[i].text) {
+            anchors.push({ line: heads[i].line, el: nodes[j].el });
+            cursor = j + 1;
+            break;
+          }
+        }
+      }
+
+      var target = null;
+
+      if (anchors.length) {
+        var prev = null;
+        var next = null;
+        for (var k = 0; k < anchors.length; k++) {
+          if (anchors[k].line <= caretLine) prev = anchors[k];
+          else { next = anchors[k]; break; }
+        }
+
+        if (prev && next) {
+          var ratio = (caretLine - prev.line) / Math.max(1, next.line - prev.line);
+          var a = offsetIn(previewScroll, prev.el);
+          var b = offsetIn(previewScroll, next.el);
+          scrollPreviewTo(a + (b - a) * ratio);
+          target = ratio < 0.5 ? prev.el : next.el;
+        } else if (prev) {
+          var a2 = offsetIn(previewScroll, prev.el);
+          var r2 = (caretLine - prev.line) / Math.max(1, totalLines - 1 - prev.line);
+          scrollPreviewTo(a2 + (preview.scrollHeight - a2) * Math.min(1, r2));
+          target = prev.el;
+        } else if (next) {
+          scrollPreviewTo(offsetIn(previewScroll, next.el));
+          target = next.el;
+        }
+      }
+
+      // 无可用标题（或标题在开头之前）：按行数比例落到对应块
+      if (!target) {
+        var kids = preview.children;
+        if (!kids.length) { setCaretBlock(null); return; }
+        var idx = Math.floor((caretLine / Math.max(1, totalLines - 1)) * kids.length);
+        if (idx < 0) idx = 0;
+        if (idx >= kids.length) idx = kids.length - 1;
+        target = kids[idx];
+        scrollPreviewTo(offsetIn(previewScroll, target));
+      }
+
+      setCaretBlock(target);
+    }
+
+    function scheduleFollow() {
+      if (followTimer) clearTimeout(followTimer);
+      followTimer = setTimeout(syncPreview, 90);
+    }
+
+    content.addEventListener("keyup", scheduleFollow);
+    content.addEventListener("click", scheduleFollow);
+    content.addEventListener("focus", scheduleFollow);
+    content.addEventListener("blur", function () {
+      window.setTimeout(function () {
+        if (document.activeElement !== content) setCaretBlock(null);
+      }, 0);
+    });
+    document.addEventListener("selectionchange", function () {
+      if (document.activeElement === content) scheduleFollow();
+    });
+
     function renderPreview() {
       var md = content.value;
       if (md === lastRendered) return;
 
       if (md.trim() === "") {
+        caretEl = null;
         preview.innerHTML = '<p class="editor-preview-empty">正文渲染结果会实时出现在这里。</p>';
         previewStatus.textContent = "";
         lastRendered = md;
@@ -163,9 +406,12 @@
         .then(function (data) {
           if (!data) return;
           // 契约：后端返回已转义、已过滤危险 URL 的 HTML，前端直接替换
+          // 旧节点已被丢弃，跟随光标必须清零后在新 DOM 上重新定位
+          caretEl = null;
           preview.innerHTML = data.html || "";
           lastRendered = md;
           previewStatus.textContent = "";
+          if (document.activeElement === content) syncPreview();
         })
         .catch(function (err) {
           if (err && err.name === "AbortError") return;

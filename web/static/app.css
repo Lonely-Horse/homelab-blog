@@ -721,25 +721,35 @@ html[data-theme="light"] .btn-danger:hover { background: rgba(192, 57, 43, 0.10)
 
 /* ---------- 正文图片查看层 ----------
    顶部工具条给比例与四个动作，舞台接管滚轮与拖拽。
-   锚点缩放：指针下的像素不动，放大时不会先把图甩出视野。 */
+   锚点缩放：指针下的像素不动，放大时不会先把图甩出视野。
+   注意：这一层永远压在近黑遮罩上，所以工具条与按钮用「固定的暗底亮字」，
+   不跟随主题变量——亮色主题下 --fg-strong / --accent 是深色，
+   深字压深底会导致“关闭”几乎看不见（就是他截图里的毛病）。 */
 body.is-zoom-open { overflow: hidden; }
 
 .zoom-layer {
   position: fixed;
   inset: 0;
-  z-index: 300;
+  z-index: 900;
   display: flex;
   flex-direction: column;
-  background: rgba(6, 6, 8, 0.96);
+  background: #0b0908;
+  color: #f2eade;
 }
 .zoom-layer[hidden] { display: none; }
 
+/* 工具条必须不被舞台挤扁：flex:0 0 auto；左右留出刘海/圆角安全区。
+   实心背景 + 底边细线：无论图多亮都有一条稳定的可读带。 */
 .zoom-bar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 10px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  background: #171310;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 
 .zoom-name {
@@ -750,32 +760,56 @@ body.is-zoom-open { overflow: hidden; }
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--fg-muted);
+  color: #a99d8c;
 }
 
 .zoom-pct {
+  flex: 0 0 auto;
   min-width: 44px;
   text-align: right;
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--fg-muted);
+  color: #cfc3b2;
 }
 
+/* 44px 是触屏最小命中尺寸：平板上 30px 的按钮既难点也看不清 */
 .zoom-btn {
-  min-width: 34px;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--fg-strong);
-  font-size: 0.8rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f2eade;
+  font-size: 0.84rem;
   line-height: 1;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
-.zoom-btn:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* 关闭是逃生口：实心高对比色块，不跟缩放键混成一片，
+   也不依赖主题变量（亮色主题下 --accent 是深棕，压暗底看不见） */
+.zoom-close {
+  border-color: #d98a5f;
+  background: #d98a5f;
+  color: #1a0f08;
+  font-weight: 600;
+  padding: 0 18px;
+}
+.zoom-close:hover { background: #e79a70; border-color: #e79a70; }
+
+/* 窄屏让位给按钮：文件名先隐，比例保留 */
+@media (max-width: 560px) {
+  .zoom-name { display: none; }
+}
+/* 排除关闭键，否则会盖掉它自己的实心陶色悬停态 */
+.zoom-btn:not(.zoom-close):hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.30);
+}
 .zoom-btn:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #e09a72;
   outline-offset: 2px;
 }
 
@@ -905,6 +939,37 @@ body.is-zoom-open { overflow: hidden; }
 /* 子页面顶部返回行：统一间距，避免与页头贴太近 */
 .back-row { margin: 0 0 22px; }
 .back-row .navlink { font-size: 0.9rem; }
+
+/* 返回按钮做成胶囊：描边 + 抬升底 + 陶色悬停。
+   裸灰文字链接在正文里分不清“导航”还是“可点动作”，也压不住页头。 */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--fg-muted);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease,
+    background 0.15s ease, transform 0.15s ease;
+}
+.back-link:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  text-decoration: none;
+  transform: translateX(-2px);
+}
+.back-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* ---------- 文章编辑页：撰写 / 预览 双栏工作台 ---------- */
 .admin-editor-page { max-width: var(--maxw-editor); }
@@ -1073,6 +1138,8 @@ body.is-zoom-open { overflow: hidden; }
   scrollbar-gutter: stable;
   padding: 16px 16px 20px;
   background: var(--bg);
+  /* 光标跟随是缓慢推进，不是瞬移；降级见下方 reduced-motion */
+  scroll-behavior: smooth;
 }
 
 /* 纸张：一张独立的纸。层次全部来自底色差 + 1px 描边 + 投影，
@@ -1131,6 +1198,27 @@ body.is-zoom-open { overflow: hidden; }
   line-height: 1.85;
 }
 .editor-preview-body > :first-child { margin-top: 0; }
+
+/* 光标跟随：与输入框光标所在段落对应的预览块，左侧点亮一道陶色脊线。
+   只在正文输入框获得焦点且正文非空时由 JS 挂上 .is-caret-block */
+.editor-preview-body .is-caret-block {
+  position: relative;
+}
+.editor-preview-body .is-caret-block::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-preview-scroll { scroll-behavior: auto; }
+}
 /* 空态：纸面上的一条虚线提示，说明这里会落内容，而不是一片死白 */
 .editor-preview-empty {
   display: flex;
@@ -1189,6 +1277,70 @@ body.is-zoom-open { overflow: hidden; }
 @keyframes dirtyPulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.78); }
+}
+
+/* ---------- 未保存离开确认弹窗 ----------
+   编辑页点“返回”时拦一道：继续编辑 / 不保存离开 / 保存并离开。
+   卡片跟随主题面（bg-raised），不套用放大层那套固定暗色。 */
+body.is-dialog-open { overflow: hidden; }
+
+.leave-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: grid;
+  place-items: center;
+  padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
+  background: rgba(6, 6, 8, 0.62);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.leave-dialog[hidden] { display: none; }
+
+.leave-card {
+  width: min(420px, 100%);
+  padding: 22px 22px 18px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-3);
+  animation: leave-in 0.18s ease-out;
+}
+@keyframes leave-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leave-card { animation: none; }
+}
+
+.leave-eyebrow {
+  margin: 0 0 8px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.leave-title {
+  margin: 0 0 8px;
+  font-size: 1.12rem;
+  letter-spacing: -0.01em;
+}
+.leave-desc {
+  margin: 0 0 20px;
+  font-size: 0.92rem;
+  color: var(--fg-muted);
+}
+.leave-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* 窄屏三键挤一行会成小方块：让它整行铺开，手指更好点 */
+@media (max-width: 480px) {
+  .leave-actions .btn { flex: 1 1 auto; }
 }
 
 /* 手机上没有 Ctrl/⌘ 可用，快捷键提示纯占位：隐掉它，把整行宽度让给两个保存按钮 */
@@ -2243,8 +2395,8 @@ tr.is-archived { opacity: 0.55; }
 
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 18px;
 }
 
 .gallery-card {
@@ -2257,22 +2409,20 @@ tr.is-archived { opacity: 0.55; }
   border-radius: var(--radius);
 }
 
+/* 缩略区：绝对定位给出确定尺寸，img 用 100% 填满再 contain。
+   之前靠 max-height:100% 的百分比链，Safari 上高度为不定值时整张图会塌成极小 */
 .gallery-thumb {
+  position: relative;
   aspect-ratio: 4 / 3;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   background: #f6f6f7; /* 透明底 SVG 在深色上不可见，缩略区统一浅底 */
   border-bottom: 1px solid var(--border);
 }
 
 .gallery-zoom {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  padding: 10px;
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 12px;
   border: 0;
   background: transparent;
   cursor: zoom-in;
@@ -2283,10 +2433,12 @@ tr.is-archived { opacity: 0.55; }
   outline-offset: -2px;
 }
 
-.gallery-thumb img {
+.gallery-zoom img {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
   object-fit: contain;
 }
 
@@ -2327,18 +2479,22 @@ tr.is-archived { opacity: 0.55; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  padding: 44px 24px 28px;
-  background: rgba(8, 8, 10, 0.9);
+  gap: 12px;
+  padding: calc(58px + env(safe-area-inset-top)) 20px calc(22px + env(safe-area-inset-bottom));
+  background: rgba(8, 8, 10, 0.92);
 }
 
 .lightbox[hidden] {
   display: none;
 }
 
+/* 显式 auto 尺寸 + 双向上限：平板竖屏、横屏都不会被百分比链压小 */
 .lightbox img {
+  width: auto;
+  height: auto;
   max-width: min(1400px, 100%);
-  max-height: calc(100vh - 130px);
+  max-height: calc(100vh - 150px);
+  max-height: calc(100dvh - 150px);
   object-fit: contain;
   background: #fff;
   border-radius: var(--radius);
@@ -2355,29 +2511,43 @@ tr.is-archived { opacity: 0.55; }
   text-align: center;
 }
 
+/* 关闭键带文字：平板/手机上不靠一个符号去猜 */
 .lightbox-close {
   position: absolute;
-  top: 18px;
-  right: 20px;
-  width: 40px;
-  height: 40px;
-  display: flex;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--bg-raised);
-  color: var(--fg-strong);
-  font-size: 1.3rem;
-  line-height: 1;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #d98a5f;
+  border-radius: 999px;
+  /* 同理：图库大图也是压在暗遮罩上，固定陶色实心底，不跟随主题变量 */
+  background: #d98a5f;
+  color: #1a0f08;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.lightbox-close:hover {
-  background: var(--bg-elev);
+.lightbox-close-icon {
+  font-size: 1.1rem;
+  line-height: 1;
 }
 
-@media (max-width: 520px) {
-  .gallery-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.lightbox-close-text {
+  font-size: 0.8rem;
+}
+
+.lightbox-close:hover {
+  background: #e79a70;
+  border-color: #e79a70;
+}
+
+@media (max-width: 640px) {
+  .gallery-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
   .gallery-actions .btn { flex: 1 1 auto; }
 }

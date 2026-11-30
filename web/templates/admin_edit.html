@@ -15,7 +15,7 @@
   {{template "admin-nav" .}}
 
   <main class="container admin-editor-page">
-    <p class="back-row"><a class="navlink" href="/admin/posts">← 返回文章后台</a></p>
+    <p class="back-row"><a class="back-link" id="editor-back" href="/admin/posts">← 返回文章后台</a></p>
 
     <header class="admin-head">
       <div>
@@ -90,6 +90,19 @@
       </div>
     </form>
   </main>
+
+  <div class="leave-dialog" id="leave-dialog" hidden>
+    <div class="leave-card" role="dialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-desc">
+      <p class="leave-eyebrow">Unsaved</p>
+      <h2 class="leave-title" id="leave-title">还有没保存的修改</h2>
+      <p class="leave-desc" id="leave-desc">离开后这次的改动会丢失。要先保存再走吗？</p>
+      <div class="leave-actions">
+        <button class="btn btn-ghost" type="button" data-leave="cancel">继续编辑</button>
+        <button class="btn btn-danger" type="button" data-leave="discard">不保存离开</button>
+        <button class="btn" type="button" data-leave="save">保存并离开</button>
+      </div>
+    </div>
+  </div>
 
   {{template "site-footer" .}}
 </body>

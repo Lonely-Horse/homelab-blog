@@ -299,7 +299,7 @@
     var btnFit = mkBtn("fit", "适应", "适应窗口");
     var btnOne = mkBtn("one", "1:1", "原始大小");
     var btnIn = mkBtn("in", "+", "放大");
-    var btnClose = mkBtn("close", "×", "关闭");
+    var btnClose = mkBtn("close", "关闭", "关闭（Esc）");
     btnClose.classList.add("zoom-close");
 
     [nameEl, pctEl, btnOut, btnFit, btnOne, btnIn, btnClose].forEach(function (el) {
@@ -322,8 +322,14 @@
     var MIN = 0.1, MAX = 8;
     var lastFocus = null;
 
+    // 下限跟随"适应"比例：超大 SVG 在平板上适应值可能小于 0.1，
+    // 写死 MIN 会把图硬拉到 10%，看着像被放大而不是缩小
     function clamp(v) {
-      return Math.min(MAX, Math.max(MIN, v));
+      return Math.min(MAX, Math.max(minScale(), v));
+    }
+
+    function minScale() {
+      return fitScale > 0 ? Math.min(MIN, fitScale) : MIN;
     }
 
     function apply() {
@@ -338,14 +344,21 @@
       var sh = stage.clientHeight - 48;
       var nw = img.naturalWidth || 0;
       var nh = img.naturalHeight || 0;
-      if (!nw || !nh) return 1;
+      if (!nw || !nh || sw <= 0 || sh <= 0) return 0;
       var s = Math.min(sw / nw, sh / nh);
       return s > 1 ? 1 : s;
     }
 
     function reset() {
-      fitScale = computeFit();
-      scale = fitScale;
+      if (layer.hidden) return;
+      var f = computeFit();
+      // 刚 unhide 时还量不到舞台尺寸（Safari 上偶发 clientHeight=0），下一帧再量一次
+      if (!f) {
+        window.requestAnimationFrame(reset);
+        return;
+      }
+      fitScale = f;
+      scale = f;
       tx = 0;
       ty = 0;
       apply();
@@ -387,6 +400,9 @@
     function close() {
       layer.hidden = true;
       document.body.classList.remove("is-zoom-open");
+      pts = {};
+      dragging = false;
+      stage.classList.remove("is-dragging");
       img.onload = null;
       img.removeAttribute("src");
       img.style.transform = "";
@@ -420,8 +436,42 @@
     var dragging = false, moved = false;
     var startX = 0, startY = 0, baseX = 0, baseY = 0;
 
+    // 指针表：单指拖拽，双指捏合。平板上用户第一反应是捏，不是找按钮
+    var pts = {};
+    var pinchDist = 0, pinchScale = 1, pinchCx = 0, pinchCy = 0;
+
+    function ptList() {
+      var out = [];
+      for (var id in pts) { if (Object.prototype.hasOwnProperty.call(pts, id)) out.push(pts[id]); }
+      return out;
+    }
+
+    function dist(a, b) {
+      var dx = a.x - b.x, dy = a.y - b.y;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
     stage.addEventListener("pointerdown", function (e) {
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (stage.setPointerCapture) {
+        try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+
+      var list = ptList();
+      if (list.length >= 2) {
+        // 进入捏合：清掉拖拽基准，避免抬手时被当成滑动翻页
+        dragging = false;
+        moved = true;
+        pinchDist = dist(list[0], list[1]) || 1;
+        pinchScale = scale;
+        var rect = stage.getBoundingClientRect();
+        pinchCx = (list[0].x + list[1].x) / 2 - rect.left - rect.width / 2;
+        pinchCy = (list[0].y + list[1].y) / 2 - rect.top - rect.height / 2;
+        stage.classList.remove("is-dragging");
+        return;
+      }
+
       dragging = true;
       moved = false;
       startX = e.clientX;
@@ -429,12 +479,27 @@
       baseX = tx;
       baseY = ty;
       stage.classList.add("is-dragging");
-      if (stage.setPointerCapture) {
-        try { stage.setPointerCapture(e.pointerId); } catch (err) {}
-      }
     });
 
     stage.addEventListener("pointermove", function (e) {
+      if (!pts[e.pointerId]) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+
+      var list = ptList();
+      if (list.length >= 2) {
+        var d = dist(list[0], list[1]);
+        if (pinchDist > 0) {
+          var next = clamp(pinchScale * (d / pinchDist));
+          var k = next / scale;
+          // 锚点取双指中点：捏合时手指下的像素不跑
+          tx = pinchCx - (pinchCx - tx) * k;
+          ty = pinchCy - (pinchCy - ty) * k;
+          scale = next;
+          apply();
+        }
+        return;
+      }
+
       if (!dragging) return;
       var dx = e.clientX - startX;
       var dy = e.clientY - startY;
@@ -444,13 +509,35 @@
       apply();
     });
 
-    function endDrag() {
+    function endDrag(e) {
+      if (e && e.pointerId !== undefined) delete pts[e.pointerId];
+
+      // 捏合结束后剩下的那根手指不要接着拖
+      if (ptList().length >= 1) {
+        dragging = false;
+        stage.classList.remove("is-dragging");
+        return;
+      }
+
       if (!dragging) return;
       dragging = false;
       stage.classList.remove("is-dragging");
+
+      // 触屏下滑关闭：只在"未放大"且明显纵向拖动时生效，不影响看图
+      if (e && e.pointerType !== "mouse" && !moved) return;
+      if (e && e.pointerType !== "mouse" && scale <= fitScale * 1.02) {
+        var dy2 = e.clientY - startY;
+        var dx2 = e.clientX - startX;
+        if (dy2 > 90 && Math.abs(dy2) > Math.abs(dx2) * 1.5) close();
+      }
     }
     stage.addEventListener("pointerup", endDrag);
     stage.addEventListener("pointercancel", endDrag);
+    stage.addEventListener("lostpointercapture", function (e) {
+      if (e && e.pointerId !== undefined) delete pts[e.pointerId];
+      dragging = false;
+      stage.classList.remove("is-dragging");
+    });
 
     // 双击：已在放大态就回适应，否则放大 2 倍
     stage.addEventListener("dblclick", function (e) {
