@@ -37,26 +37,28 @@
     <p class="gallery-status" id="gallery-status" hidden></p>
 
     {{if .List}}
-    <div class="gallery-grid" id="gallery-grid">
-      {{range .List}}
-      <figure class="gallery-card" data-name="{{.Name}}">
-        <div class="gallery-thumb">
-          <button class="gallery-zoom" type="button" data-name="{{.Name}}" aria-label="放大查看 {{.Name}}">
-            <img src="/images/{{.Name}}" alt="{{.Name}}" loading="lazy" decoding="async">
-          </button>
-        </div>
-        <figcaption class="gallery-body">
-          <span class="gallery-name" title="{{.Name}}">{{.Name}}</span>
-          <span class="gallery-meta">{{.UpdatedAt.Local.Format "2006-01-02"}} · {{.Size}} B · {{.MIME}}</span>
-          <div class="gallery-actions">
-            <button class="btn btn-ghost btn-sm js-copy" type="button" data-path="/images/{{.Name}}">复制路径</button>
-            <button class="btn btn-ghost btn-sm js-replace" type="button" data-name="{{.Name}}">替换</button>
-            <button class="btn btn-ghost btn-sm js-usage" type="button" data-name="{{.Name}}">引用</button>
-            <button class="btn btn-danger btn-sm js-image-delete" type="button" data-name="{{.Name}}">删除</button>
+    <div class="admin-panel gallery-panel">
+      <div class="gallery-grid" id="gallery-grid">
+        {{range .List}}
+        <figure class="gallery-card" data-name="{{.Name}}">
+          <div class="gallery-thumb">
+            <button class="gallery-zoom" type="button" data-name="{{.Name}}" aria-label="放大查看 {{.Name}}">
+              <img src="/images/{{.Name}}" alt="{{.Name}}" loading="lazy" decoding="async">
+            </button>
           </div>
-        </figcaption>
-      </figure>
-      {{end}}
+          <figcaption class="gallery-body">
+            <span class="gallery-name" title="{{.Name}}">{{.Name}}</span>
+            <span class="gallery-meta">{{.UpdatedAt.Local.Format "2006-01-02"}} · {{.Size}} B · {{.MIME}}</span>
+            <div class="gallery-actions">
+              <button class="btn btn-ghost btn-sm js-copy" type="button" data-path="/images/{{.Name}}">复制路径</button>
+              <button class="btn btn-ghost btn-sm js-replace" type="button" data-name="{{.Name}}">替换</button>
+              <button class="btn btn-ghost btn-sm js-usage" type="button" data-name="{{.Name}}">引用</button>
+              <button class="btn btn-danger btn-sm js-image-delete" type="button" data-name="{{.Name}}">删除</button>
+            </div>
+          </figcaption>
+        </figure>
+        {{end}}
+      </div>
     </div>
     {{else}}
     <div class="empty">
