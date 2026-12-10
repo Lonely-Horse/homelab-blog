@@ -619,26 +619,77 @@ html[data-theme="light"] .btn-danger:hover { background: rgba(192, 57, 43, 0.10)
 .prose > :last-child { margin-bottom: 0; }
 
 .prose h1 { font-size: clamp(1.5rem, 3.6vw, 2rem); margin: 0 0 0.4em; }
+/* 标题层级：文字全部左对齐在正文左缘（0 位），h3 的竖条挂进左侧栏沟，
+   h4 起不加任何线条标记——短横线在中文里容易被读成破折号，
+   层级改由字号 + 字重 + 颜色三档区分。 */
 .prose h2 {
-  margin: 2.2em 0 0.9em;
-  padding-bottom: 0.4em;
-  font-size: 1.3rem;
-  /* 二级标题加一条底边：切分章节，比单纯放大字号更易扫读 */
-  border-bottom: 1px solid var(--border);
+  /* 章节线用两层背景图画：1px 通栏细线 + 左端 44px 陶色段，
+     两者锚在同一个底边，不会像 border-bottom 配绝对定位那样错开成双线 */
+  margin: 2.4em 0 0.95em;
+  padding-bottom: 0.55em;
+  font-size: clamp(1.3rem, 2.2vw, 1.42rem);
+  font-weight: 600;
+  background-image:
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--border-strong), var(--border-strong));
+  background-repeat: no-repeat;
+  background-size: 44px 2px, 100% 1px;
+  background-position: 0 100%, 0 100%;
 }
-.prose h3 { margin: 1.8em 0 0.7em; font-size: 1.1rem; }
-/* 三级标题用短竖线提示层级，避免再加一条横线与 h2 抢视觉 */
+
+.prose h3 {
+  margin: 1.9em 0 0.65em;
+  padding-left: 0;
+  font-size: 1.18rem;
+  font-weight: 600;
+}
+/* 三级标题用短竖线提示层级；竖条用负外边距挂进左栏沟，
+   标题文字仍和正文左缘对齐，不会比 h4 多缩进一截 */
 .prose h3::before {
   content: "";
   display: inline-block;
   width: 3px;
   height: 0.95em;
-  margin-right: 9px;
+  margin-left: -14px;
+  margin-right: 11px;
   border-radius: 2px;
   background: var(--accent);
-  vertical-align: -0.08em;
+  vertical-align: -0.09em;
 }
-.prose p { margin: 1.05em 0; }
+
+/* 四级起只靠字号 + 字重 + 颜色区分，不加横线标记；
+   没有标记占位，字号档位拉开一档，17.6 / 16 / 14.4px 才分得清 */
+.prose h4 {
+  margin: 1.55em 0 0.5em;
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--fg-strong);
+}
+
+.prose h5 {
+  margin: 1.35em 0 0.45em;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--fg-strong);
+}
+
+.prose h6 {
+  margin: 1.2em 0 0.4em;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+
+/* 中文正文：首行缩进两个汉字（2em），段距收到 0.6em。
+   分段靠缩进，不靠大段距，段落之间才不会散成一块块。
+   图片是 display:block（见 .prose img），不吃 text-indent，无需额外例外 */
+.prose p {
+  margin: 0.6em 0;
+  text-indent: 2em;
+}
 
 /* 加粗：中文系统字体大多没有真正的半粗字重，700 之外再提亮一档字色，
    关键词才能在暗色背景上真正“跳”出来 */
@@ -2185,6 +2236,12 @@ html[data-theme="light"] .auth-card {
   .article { padding: 0 0 28px; }
   .article-head { padding: 26px 20px 20px; }
   .article-body { padding: 24px 20px 2px; }
+  /* 窄屏行宽变短，标题上留白跟着收一档，避免一屏只见一个标题 */
+  .prose h2 { margin-top: 2em; }
+  .prose h3 { margin-top: 1.55em; }
+  .prose h4 { margin-top: 1.3em; }
+  .prose h5 { margin-top: 1.15em; }
+  .prose h6 { margin-top: 1em; }
   .article-foot { margin: 28px 20px 0; }
   .admin-table thead th { padding: 11px 14px; }
   .admin-table td { padding: 13px 14px; }
